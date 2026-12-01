@@ -463,7 +463,7 @@ function populate(preferred = currentModel()) {
     }
     const custom = document.createElement('option'); custom.value = '__custom__'; custom.textContent = 'Custom model…'; select.append(custom);
     const found = preferred && options.some(item => item.id === preferred);
-    select.value = found ? preferred : preferred ? '__custom__' : options[0]?.id || '__custom__';
+    select.value = found ? preferred : preferred ? '__custom__' : (options.find(model => model.recommended) || options[0])?.id || '__custom__';
     $('model-custom').hidden = select.value !== '__custom__';
     $('model').value = select.value === '__custom__' ? preferred : '';
     $('model-status').textContent = ''; $('model-status').hidden = true;

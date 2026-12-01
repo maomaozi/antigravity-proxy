@@ -1,8 +1,13 @@
 
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { createCompletionStreamTransformer, createOpenAIStreamTransformer, normalizeUpstreamTokenUsage, transformToGoogleBody, transformGoogleEventToOpenAI, validateOpenAIRequestForGoogle } from "../../src/utils/transform";
 import { getProxyConfig, loadProxyConfig } from "../../src/config/manager";
 import { getSignature } from "../../src/utils/cache";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 beforeAll(async () => {
   await loadProxyConfig();

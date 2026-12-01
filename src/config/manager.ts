@@ -40,6 +40,7 @@ const DEFAULT_CONFIG: ProxyConfig = {
   },
   models: {
     overrides: JSON.parse(readFileSync(new URL('./model-metadata-defaults.json', import.meta.url), 'utf8')),
+    retiredModels: ['gemini-3.8-flash', 'gemini-4-argon', 'claude-sonnet-4-6', 'claude-opus-4-6', 'gpt-oss-120b'],
     blacklist: [],
     routing: {
       sandboxKeywords: ['gpt', 'antigravity', 'image'],
@@ -100,6 +101,10 @@ function decodeConfig(value: unknown): Partial<ProxyConfig> {
   const { endpoints: _legacyEndpoints, ...current } = value as Partial<ProxyConfig> & { endpoints?: unknown };
   if (current.display !== undefined) validateModelDisplayConfig(current.display);
   if (current.models?.overrides !== undefined) validateModelMetadataOverrides(current.models.overrides);
+  if (current.models?.retiredModels !== undefined && (!Array.isArray(current.models.retiredModels) ||
+      current.models.retiredModels.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/.test(id) || id.startsWith('antigravity-')))) {
+    throw new Error('models.retiredModels must contain normalized upstream model IDs');
+  }
   return current;
 }
 

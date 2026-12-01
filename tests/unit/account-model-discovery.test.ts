@@ -1,10 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { evaluateAccountModelQuotaState, fetchQuota, parseQuotaResponse } from "../../src/api/quota";
 import { getGoogleActivationTargets, runQuotaWindowActivationCheck } from "../../src/api/window-activation";
 import { getAccounts, getBestAccount, getAccountSelectionFailure } from "../../src/auth/manager";
 import type { AntigravityAccount } from "../../src/auth/types";
 import { accountSupportsModel, findAccountModel, getAccountModelPool, getAccountQuotaWindows, getAvailableModelCatalog, updateQuotaFamilies } from "../../src/models";
 import { transformCompletionToGoogleBody, validateCompletionRequestForGoogle } from "../../src/utils/transform";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 const model = (id: string, fraction = 1, limitName?: string) => ({
   displayName: id.replace(/-/g, " "), supportsThinking: true, maxOutputTokens: 8192,

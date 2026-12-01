@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { adaptResponsesRequest } from "../../src/api/openai/responses";
 import { loadProxyConfig } from "../../src/config/manager";
 import { resolveCodexAffinityIdentity } from "../../src/session/identity";
@@ -11,6 +11,11 @@ import {
   replaceSystemPromptIdentity,
 } from "../../src/utils/prompt-identity";
 import { transformCompletionToGoogleBody } from "../../src/utils/transform";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 beforeAll(async () => {
   await loadProxyConfig();

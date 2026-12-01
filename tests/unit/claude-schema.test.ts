@@ -1,10 +1,15 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { ClaudeToolSchemaError, normalizeClaudeToolSchema, toClaudeJSONSchema } from "../../src/utils/claude-schema";
 import { cleanJSONSchemaForAntigravity } from "../../src/utils/schema";
 import { loadProxyConfig } from "../../src/config/manager";
 import { adaptResponsesRequest, createResponsesStreamEncoder, encodeResponsesResult } from "../../src/api/openai/responses";
 import { transformCompletionToGoogleBody, transformGoogleEventToCompletionChunk, validateCompletionRequestForGoogle } from "../../src/utils/transform";
 import { accumulateCompletionChunks, type CompletionRequest, type CompletionStreamEvent } from "../../src/core/completion";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 beforeAll(loadProxyConfig);
 

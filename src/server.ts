@@ -17,7 +17,7 @@ import { executeCompletion } from "./api/completion-executor";
 import { OAUTH_CONFIG } from "./utils/headers";
 import { refreshAllQuotas, fetchQuota } from "./api/quota";
 import { createWindowActivationRuntime, startQuotaWindowActivationScheduler } from "./api/window-activation";
-import { ANTIGRAVITY_MODEL_CATALOG, getAccountModelPool, getAvailableModelCatalog } from "./models";
+import { ANTIGRAVITY_MODEL_CATALOG, getAccountModelPool, getAvailableModelCatalog, getActiveModelQuotas, getUnavailableModelError } from "./models";
 import { resolveCodexAffinityIdentity, resolveSessionIdentity } from "./session/identity";
 import { clearRequestTokenUsage, clearSessionBindings, deleteSessionBinding, initSessionBindingStore, listRequestTokenUsage, listSessionBindings } from "./session/store";
 import { CodexAccountManager } from "./codex/account-manager";
@@ -37,8 +37,14 @@ function getSupportedModelIds() {
 
 function getDashboardGoogleAccounts() {
   return getAccounts().map(account => {
-    const models = new Set((account.quota || []).flatMap(quota => quota.modelIds?.length ? quota.modelIds : [quota.modelId || quota.groupName]));
-    return { ...account, routingPools: Object.fromEntries([...models].map(model => [model, getAccountModelPool(account, model)])) };
+    const quota = getActiveModelQuotas(account);
+    const models = new Set(quota.flatMap(row => row.modelIds?.length ? row.modelIds : [row.modelId || row.groupName]));
+    return {
+      ...account,
+      quota,
+      availableModels: account.availableModels?.filter(model => !getUnavailableModelError(model.id)),
+      routingPools: Object.fromEntries([...models].map(model => [model, getAccountModelPool(account, model)])),
+    };
   });
 }
 

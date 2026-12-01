@@ -1,10 +1,15 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { loadProxyConfig } from "../../src/config/manager";
 import { createAntigravityRequestContext } from "../../src/utils/antigravity-protocol";
 import { transformCompletionToGoogleBody } from "../../src/utils/transform";
 import { validateResponsesRequest } from "../../src/api/openai/responses";
 import { findAccountModel, getAccountModelPool, getAvailableModelCatalog } from "../../src/models";
 import type { AntigravityAccount } from "../../src/auth/types";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 beforeAll(loadProxyConfig);
 

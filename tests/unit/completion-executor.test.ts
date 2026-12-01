@@ -11,6 +11,11 @@ import { fetchQuota, fetchQuotaWindows } from "../../src/api/quota";
 import { activateGoogleGeminiWindow, activateGoogleModelWindow } from "../../src/api/window-activation";
 import { ANTIGRAVITY_STREAM_URL } from "../../src/api/endpoints";
 import { getAntigravityNativeHeaders, OAUTH_CONFIG } from "../../src/utils/headers";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 describe("completion executor timeouts resolution", () => {
   test("defaults to 120s for first byte and 900s for stream when no config provided", () => {

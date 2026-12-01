@@ -49,6 +49,7 @@ export interface ScoringConfig {
 
 export interface ModelsConfig {
   overrides?: Record<string, ModelMetadataOverride>;
+  retiredModels?: string[];
   blacklist: string[];
   routing: {
     sandboxKeywords: string[];

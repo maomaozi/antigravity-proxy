@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { getAccounts, getBestAccount, getFamilyName } from "../../src/auth/manager";
 import type { AntigravityAccount } from "../../src/auth/types";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 const originalAccounts: AntigravityAccount[] = [];
 

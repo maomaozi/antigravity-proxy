@@ -51,7 +51,8 @@ export interface GoogleActivationTarget {
 /** Flash models are cheapest and rarely capacity-limited; Pro/Opus-class are last. */
 function activationModelRank(model: string): number {
   // Some models (e.g. gemini-3-flash) answer successfully but never start the pool's window.
-  if (/3\.8-flash/i.test(model)) return 0;
+  if (/^gemini-4-hydrogen-low$/i.test(model)) return 0;
+  if (/^gemini-4-hydrogen(?:-|$)/i.test(model)) return 1;
   if (/flash(?!.*(image|lite))/i.test(model)) return 1;
   if (/lite/i.test(model)) return 2;
   if (/sonnet|gpt-oss|haiku/i.test(model)) return 3;
@@ -68,7 +69,7 @@ export function getGoogleActivationTargets(account: AntigravityAccount): GoogleA
   for (const quota of account.quota || []) {
     const model = (quota.modelIds || (quota.modelId ? [quota.modelId] : []))
       .find(canActivate)
-      || (!account.availableModels && !quota.modelId && /gemini/i.test(quota.groupName) && canActivate("gemini-3.8-flash-tiered") ? "gemini-3.8-flash-tiered" : undefined);
+      || (!account.availableModels && !quota.modelId && /gemini/i.test(quota.groupName) && canActivate("gemini-4-hydrogen-low") ? "gemini-4-hydrogen-low" : undefined);
     if (!model) continue;
     const windows = getAccountQuotaWindows(account, model);
     const key = windows[0]?.groupName || quota.limitName;
@@ -172,7 +173,7 @@ export async function activateGoogleModelWindow(
 
 export async function activateGoogleGeminiWindow(account: AntigravityAccount, fetchImpl: typeof fetch = fetch): Promise<boolean> {
   const target = getGoogleActivationTargets(account).find(target => getModelFamilyName(target.model).startsWith("Gemini"));
-  return activateGoogleModelWindow(account, target?.model || "gemini-3.8-flash-tiered", fetchImpl);
+  return activateGoogleModelWindow(account, target?.model || "gemini-4-hydrogen-low", fetchImpl);
 }
 
 function codexActivationModel(): string | null {

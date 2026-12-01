@@ -33,6 +33,9 @@ import {
   SessionBindingStore,
 } from "../../src/session/store";
 import { parseGoogleError } from "../../src/utils/errors";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
 
 describe("codex -> antigravity request protection", () => {
   const model = "antigravity-gemini-3.8-flash";
@@ -76,6 +79,7 @@ describe("codex -> antigravity request protection", () => {
 
   beforeEach(async () => {
     await loadProxyConfig();
+    historicalModels.enable();
     originalAccounts = [...getAccounts()];
     const a = makeAccount("prot-a@example.com", "access-a", 1000);
     const b = makeAccount("prot-b@example.com", "access-b", 2000);
@@ -90,6 +94,7 @@ describe("codex -> antigravity request protection", () => {
   });
 
   afterEach(async () => {
+    historicalModels.restore();
     for (const email of ["prot-a@example.com", "prot-b@example.com", "prot-c@example.com"]) {
       clearCooldown(email, "sandbox", "Gemini Models");
       deleteSessionBindingsForAccount(email);

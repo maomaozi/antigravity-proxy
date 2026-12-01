@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { loadProxyConfig } from "../../src/config/manager";
 import {
   accumulateCompletionChunks,
@@ -353,6 +353,11 @@ describe("canonical completion streaming", () => {
 });
 
 import { validateCompletionRequestForGoogle } from "../../src/utils/transform";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 describe("canonical completion validation", () => {
   test("validates tool call/result ordering after Chat adaptation", () => {

@@ -1,7 +1,12 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { fetchQuota, fetchQuotaWindows } from '../../src/api/quota';
 import type { AntigravityAccount } from '../../src/auth/types';
 import { getAntigravityNativeHeaders } from '../../src/utils/headers';
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 const account = (): AntigravityAccount => ({
   email: 'quota@example.com', refreshToken: 'refresh', accessToken: 'access',

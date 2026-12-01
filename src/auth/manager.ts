@@ -170,7 +170,7 @@ export async function verifyAndRecoverTosAccount(
   if (!account || account.disabled) return false;
   const target = getTosRecoveryTarget(account, options.model);
   if (!target) return false;
-  const probeModel = options.model || target.suspension.model || account.availableModels?.[0]?.id || "gemini-3.8-flash-tiered";
+  const probeModel = options.model || target.suspension.model || account.availableModels?.[0]?.id || "gemini-4-hydrogen-low";
   if (target.suspension.status !== "pending_verification" && !await beginAccountTosRecovery(email, probeModel)) return false;
   const fetchImpl = options.fetchImpl ?? fetch;
 

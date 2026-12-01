@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { ANTIGRAVITY_CLIENT_VERSION } from "../../src/models";
 import { fetchQuota, fetchQuotaWindows } from "../../src/api/quota";
 import {
@@ -11,6 +11,11 @@ import {
 } from "../../src/api/window-activation";
 import type { AntigravityAccount } from "../../src/auth/types";
 import type { CodexUsageSnapshot } from "../../src/codex/account-manager";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 function googleAccount(email: string, remainingFraction: number): AntigravityAccount {
   return {
@@ -244,11 +249,11 @@ describe("quota window activation", () => {
     });
   });
 
-  test("activation prefers 3.8 Flash and only counts a window once the refreshed quota shows it running", async () => {
+  test("activation prefers Hydrogen and only counts a window once the refreshed quota shows it running", async () => {
     const account = googleAccount("fallback@example.com", 1);
     account.quota = [
       { ...account.quota![0], groupName: "Gemini 3 Flash", limitName: "gemini", modelId: "gemini-3-flash" },
-      { ...account.quota![0], groupName: "Gemini 3.8 Flash", limitName: "gemini", modelId: "gemini-3.8-flash-low" },
+      { ...account.quota![0], groupName: "Gemini 4 Hydrogen", limitName: "gemini", modelId: "gemini-4-hydrogen-low" },
     ];
     const tried: string[] = [];
     const summary = await runQuotaWindowActivationCheck({
@@ -256,11 +261,11 @@ describe("quota window activation", () => {
       getCodexUsageSnapshots: async () => [], activateCodex: async () => true, refreshCodexUsage: async () => {},
       activateGoogle: async (current, model) => {
         tried.push(model);
-        if (model.includes("3.8")) current.quota!.forEach(q => { q.remainingFraction = 0.9999; });
+        if (model.includes("hydrogen")) current.quota!.forEach(q => { q.remainingFraction = 0.9999; });
         return true; // gemini-3-flash answers 200 but never counts against the pool
       },
     });
-    expect(tried[0]).toBe("gemini-3.8-flash-low");
+    expect(tried[0]).toBe("gemini-4-hydrogen-low");
     expect(summary.googleActivated).toBe(1);
     expect(summary.failures).toBe(0);
   });

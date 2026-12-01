@@ -12,7 +12,6 @@ export const ANTIGRAVITY_CLIENT_VERSION = "2.31.2";
 // Official 2.31.2 Linux ARM language_server build, verified against native requests.
 export const ANTIGRAVITY_CLIENT_BUILD = "1019359392";
 export const GEMINI_CHAT_MODELS: readonly SupportedModel[] = [
-  { id: "antigravity-gemini-3.8-flash", name: "Gemini 3.8 Flash", thinkingLevels: ["low", "medium", "high"], defaultThinkingLevel: "high", recommended: true },
   { id: "antigravity-gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", thinkingLevels: ["low", "medium", "high"], defaultThinkingLevel: "low" },
   { id: "antigravity-gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", thinkingLevels: ["low", "medium", "high"], defaultThinkingLevel: "low" },
   { id: "antigravity-gemini-3-flash", name: "Gemini 3 Flash", thinkingLevels: ["low", "medium", "high"], defaultThinkingLevel: "low" },
@@ -20,26 +19,37 @@ export const GEMINI_CHAT_MODELS: readonly SupportedModel[] = [
 /** Stable proxy IDs; backend IDs are resolved in utils/transform.ts. */
 export const SUPPORTED_MODELS: readonly SupportedModel[] = [
   ...GEMINI_CHAT_MODELS,
+] as const;
+
+// Historical compatibility descriptors are only exposed when explicitly restored
+// through models.retiredModels.
+const LEGACY_OPTIONAL_MODELS: readonly SupportedModel[] = [
+  { id: "antigravity-gemini-3.8-flash", name: "Gemini 3.8 Flash", thinkingLevels: ["low", "medium", "high"], defaultThinkingLevel: "high" },
   { id: "antigravity-claude-sonnet-4-6-thinking", name: "Claude Sonnet 4.6 (Thinking)", thinkingLevels: ["thinking"], defaultThinkingLevel: "thinking" },
   { id: "antigravity-claude-opus-4-6-thinking", name: "Claude Opus 4.6 (Thinking)", thinkingLevels: ["thinking"], defaultThinkingLevel: "thinking" },
-  { id: "antigravity-gpt-oss-120b", name: "GPT-OSS 120B", thinkingLevels: ["medium"], defaultThinkingLevel: "medium" }
-] as const;
+  { id: "antigravity-gpt-oss-120b", name: "GPT-OSS 120B", thinkingLevels: ["medium"], defaultThinkingLevel: "medium" },
+];
 
 export const ANTIGRAVITY_MODEL_CATALOG = {
   clientVersion: ANTIGRAVITY_CLIENT_VERSION,
   chatModels: SUPPORTED_MODELS,
-  removedModels: ["gemini-3-flash-agent", "gemini-3.5-flash-extra-low", "gemini-3.5-flash-low", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.1-pro", "gemini-pro-agent"],
+  get removedModels() {
+    return ["gemini-3-flash-agent", "gemini-3.5-flash-extra-low", "gemini-3.5-flash-low", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.1-pro", "gemini-pro-agent", ...(getProxyConfig().models.retiredModels || [])];
+  },
   disabledModels: [],
   imageModels: [{ id: "gemini-3.1-flash-image", name: "Gemini 3.1 Flash Image (Nano Banana 2)" }],
 } as const;
 
 export function getUnavailableModelError(modelId: string): string | undefined {
   const id = normalizeModelId(modelId);
+  if (getProxyConfig().models.retiredModels?.some(model => id === model || id.startsWith(`${model}-`))) {
+    return `Model '${modelId}' is retired upstream. Choose an available model from /v1/models, such as antigravity-gemini-4-hydrogen.`;
+  }
   if (id === "gemini-3-flash-agent" || /^gemini-3\.5-flash(?:$|-(?!lite(?:$|-)))/.test(id)) {
-    return `Model '${modelId}' is retired upstream. Use antigravity-gemini-3.8-flash or antigravity-gemini-3.5-flash-lite from /v1/models.`;
+    return `Model '${modelId}' is retired upstream. Use antigravity-gemini-4-hydrogen or antigravity-gemini-3.5-flash-lite from /v1/models.`;
   }
   if (ANTIGRAVITY_MODEL_CATALOG.removedModels.some(model => id === model || id.startsWith(`${model}-`))) {
-    return `Model '${modelId}' is unavailable. Use antigravity-gemini-3.8-flash or another model from /v1/models.`;
+    return `Model '${modelId}' is unavailable. Use antigravity-gemini-4-hydrogen or another model from /v1/models.`;
   }
   if (id.endsWith("-disabled")) {
     return `Model '${modelId}' is disabled upstream. Choose an available model from /v1/models.`;
@@ -98,6 +108,7 @@ export function getModelFamilyName(name: string): string {
 }
 
 export function findAccountModel(account: AntigravityAccount, id: string, effort?: string): DiscoveredModel | undefined {
+  if (getUnavailableModelError(id)) return undefined;
   const normalized = normalizeModelId(id);
   const models = account.availableModels || [];
   const exact = models.find(model => model.id === normalized);
@@ -113,7 +124,7 @@ export function findAccountModel(account: AntigravityAccount, id: string, effort
     || (!requestedTier && !effort ? matches.at(-1) : undefined);
   if (matchingTier) return matchingTier;
   const fallbackId = getModelMetadataOverride(id)?.fallbackModelId;
-  return fallbackId ? models.find(model => model.id === fallbackId) : undefined;
+  return fallbackId && !getUnavailableModelError(fallbackId) ? models.find(model => model.id === fallbackId) : undefined;
 }
 
 export function getAccountModelQuotas(account: AntigravityAccount, id: string) {
@@ -130,13 +141,29 @@ export function getAccountModelQuotas(account: AntigravityAccount, id: string) {
 }
 
 export function accountSupportsModel(account: AntigravityAccount, id: string, effort?: string): boolean {
+  if (getUnavailableModelError(id)) return false;
   const normalized = normalizeModelId(id);
   if (Object.entries(account.capabilities || {}).some(([key, supported]) => !supported && normalizeModelId(key) === normalized)) return false;
   if (account.availableModels) return !!findAccountModel(account, id, effort);
   // During migration, keep baseline routing and restrict special models to discovered accounts.
-  return SUPPORTED_MODELS.some(model => modelBaseId(model.id) === modelBaseId(id))
+  return [...SUPPORTED_MODELS, ...LEGACY_OPTIONAL_MODELS].some(model => modelBaseId(model.id) === modelBaseId(id))
+    || modelBaseId(id) === "gemini-4-hydrogen"
     || /^gemini-2\./.test(normalized)
     || getAccountModelQuotas(account, id).length > 0;
+}
+
+/** Exclude retired entries even when the stored discovery snapshot is stale. */
+export function getActiveModelQuotas(account: AntigravityAccount) {
+  return (account.quota || []).flatMap(quota => {
+    const ids = quota.modelIds?.length ? quota.modelIds : quota.modelId ? [quota.modelId] : [];
+    if (!ids.length) {
+      const name = quota.groupName.replace(/\s+/g, "-").replace(/^(claude-(?:sonnet|opus)-\d+)\.(\d+)/i, "$1-$2");
+      return getUnavailableModelError(name) ? [] : [quota];
+    }
+    const activeIds = ids.filter(id => !getUnavailableModelError(id));
+    if (!activeIds.length) return [];
+    return activeIds.length === ids.length ? [quota] : [{ ...quota, modelId: activeIds[0], modelIds: activeIds }];
+  });
 }
 
 function groupKey(name: string): string {
@@ -164,15 +191,16 @@ export function isAccountTosSuspended(account: AntigravityAccount): boolean {
 }
 
 export function getAvailableModelCatalog(accounts: AntigravityAccount[]): SupportedModel[] {
-  const catalog = new Map(SUPPORTED_MODELS.map(model => [model.id, { ...model }]));
+  const baseline = [...SUPPORTED_MODELS, ...LEGACY_OPTIONAL_MODELS].filter(model => !getUnavailableModelError(model.id));
+  const catalog = new Map(baseline.map(model => [model.id, { ...model }]));
   for (const account of accounts) {
     if (account.disabled || account.challenge || !account.refreshToken || isAccountTosSuspended(account)) continue;
     for (const model of account.availableModels || []) {
       if (isAccountPoolSuspended(account, model.id)) continue;
-      if (getUnavailableModelError(model.id) || /image/i.test(model.id) || SUPPORTED_MODELS.some(known => known.name === model.name)) continue;
+      if (getUnavailableModelError(model.id) || /image/i.test(model.id) || baseline.some(known => known.name === model.name)) continue;
       // Keep tier IDs as well as a convenient base alias for newly discovered models.
       const id = `antigravity-${model.id}`;
-      if (!catalog.has(id) && !SUPPORTED_MODELS.some(known => modelBaseId(known.id) === modelBaseId(model.id))) {
+      if (!catalog.has(id) && !baseline.some(known => modelBaseId(known.id) === modelBaseId(model.id))) {
         const tier = model.id.match(/-(low|medium|high|xhigh)$/)?.[1];
         const fixedLevel = model.thinkingLevel === 100 ? "xhigh" : ({ 1: "low", 2: "medium", 3: "high" } as Record<number, string>)[model.thinkingLevel || 0];
         const level = tier || fixedLevel || "";
@@ -181,7 +209,7 @@ export function getAvailableModelCatalog(accounts: AntigravityAccount[]): Suppor
           const baseId = `antigravity-${modelBaseId(model.id)}`;
           const previous = catalog.get(baseId);
           const levels = [...new Set([...(previous?.thinkingLevels || []), tier])].sort((a, b) => ["low", "medium", "high", "xhigh"].indexOf(a) - ["low", "medium", "high", "xhigh"].indexOf(b));
-          catalog.set(baseId, { id: baseId, name: model.name.replace(/\s*\((Low|Medium|High|XHigh)\)$/i, ""), thinkingLevels: levels, defaultThinkingLevel: levels.includes("high") ? "high" : levels.at(-1)! });
+          catalog.set(baseId, { id: baseId, name: model.name.replace(/\s*\((Low|Medium|High|XHigh)\)$/i, ""), thinkingLevels: levels, defaultThinkingLevel: levels.includes("high") ? "high" : levels.at(-1)!, ...(baseId === "antigravity-gemini-4-hydrogen" ? { recommended: true } : {}) });
         }
       }
     }
@@ -238,6 +266,7 @@ function matchesDisplayPatterns(values: string[], patterns?: string[]): boolean 
 }
 
 function isDisplayModelVisible(id: string, visibility?: { showPatterns?: string[]; hidePatterns?: string[] }): boolean {
+  if (getUnavailableModelError(id)) return false;
   const token = normalizeDisplayToken(id);
   if (matchesDisplayPatterns([token], visibility?.showPatterns)) return true;
   return !matchesDisplayPatterns([token], visibility?.hidePatterns);
@@ -248,7 +277,7 @@ function getDisplayVisibleQuotaItems(
   visibility?: { showPatterns?: string[]; hidePatterns?: string[] },
 ): Array<{ id: string; groupName: string; limitName?: string; familyName?: string }> {
   const items: Array<{ id: string; groupName: string; limitName?: string; familyName?: string }> = [];
-  for (const quota of account.quota || []) {
+  for (const quota of getActiveModelQuotas(account)) {
     const ids = quota.modelIds?.length ? quota.modelIds : quota.modelId ? [quota.modelId] : [];
     if (ids.length) {
       for (const id of ids) {

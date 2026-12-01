@@ -113,7 +113,7 @@ export function classifyModel(model, mode = 'chat') {
     };
 }
 export function buildCurlSnippet({ mode = 'chat', model = '', prompt = '', instructions = '', effort = '', size = '1K', ratio = '1:1', sessionId = 'playground-session', origin = 'http://127.0.0.1:3000', attachments = [] } = {}) {
-    const targetModel = model || (mode === 'image' ? 'gemini-3.1-flash-image' : 'antigravity-gemini-3.8-flash');
+    const targetModel = model || (mode === 'image' ? 'gemini-3.1-flash-image' : 'antigravity-gemini-4-hydrogen');
     const samplePrompt = prompt || (mode === 'image' ? 'Isometric cyberpunk server room, emerald lighting' : 'Summarize the proxy routing architecture.');
     const endpoint = `${origin.replace(/\/$/, '')}${mode === 'image' ? '/v1/images/generations' : '/v1/responses'}`;
     const payload = mode === 'image'

@@ -10,6 +10,11 @@ import {
 import { fetchQuota, fetchQuotaWindows } from "../../src/api/quota";
 import { handleImageGeneration, type ImageGenerationRuntime } from "../../src/api/openai/images";
 import { CodexAccountManager } from "../../src/codex/account-manager";
+import { legacyModelFixtures } from "./legacy-model-fixtures";
+
+const historicalModels = legacyModelFixtures();
+beforeEach(historicalModels.enable);
+afterEach(historicalModels.restore);
 
 const originalAccounts: AntigravityAccount[] = [];
 

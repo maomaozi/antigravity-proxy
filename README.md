@@ -2,7 +2,7 @@
 
 ![Antigravity Proxy Dashboard](screenshots/screenshot.png)
 
-Antigravity Proxy is a high-performance gateway that exposes Google's internal Gemini, Claude, and GPT-OSS APIs through an **OpenAI-compatible interface**. It enables seamless integration between advanced models and CLI agents (such as **OpenCode** or **Claude Code**), as well as any application supporting the OpenAI API standard.
+Antigravity Proxy is a high-performance gateway that exposes Google's internal Gemini and Claude APIs through an **OpenAI-compatible interface**. It enables seamless integration between advanced models and CLI agents (such as **OpenCode** or **Claude Code**), as well as any application supporting the OpenAI API standard.
 
 This project is strongly inspired by [opencode-antigravity-auth](https://github.com/NoeFabris/opencode-antigravity-auth).
 
@@ -14,8 +14,8 @@ This project is strongly inspired by [opencode-antigravity-auth](https://github.
 - **Multi-Agent Support**: Specifically designed to work with **Claude Code**, **OpenCode**, and other agentic frameworks.
 - **Account Rotation & Health Scoring**: Automatically rotates multiple Google accounts, penalizing those with errors and favoring healthy ones.
 - **Quota Management**: Real-time monitoring and automatic cooldowns (backoff) on `429 Too Many Requests` errors.
-- **Quota Window Activation**: Treats untouched Google/Codex windows as ready instead of counting down, and checks every 10 minutes for unused Google quota pools and Codex 5-hour windows. Google activation selects an advertised chat model per independent pool, including Claude/Opus and dedicated model quotas such as Argon. Shared pools receive one request, exhausted pools are skipped, and quotas are refreshed after activation. The first check runs 10 minutes after server startup.
-- **Antigravity Routing**: Uses the verified Hub 2.31.2 request format and discovers account-specific Gemini 4 Hydrogen, Hydrogen Sonar, Argon, Carbon, Neon, Orchestrator, and Claude Sonnet/Opus 5.5 models. Standard Hydrogen supports XHigh. Sonar exposes Low/Medium/High with Low as its default.
+- **Quota Window Activation**: Treats untouched Google/Codex windows as ready instead of counting down, and checks every 10 minutes for unused Google quota pools and Codex 5-hour windows. Google activation selects an advertised chat model per independent pool, including Claude/Opus and dedicated model quotas when reported. Shared pools receive one request, exhausted pools are skipped, and quotas are refreshed after activation. The first check runs 10 minutes after server startup.
+- **Antigravity Routing**: Uses the verified Hub 2.31.2 request format and discovers account-specific Gemini 4 Hydrogen, Hydrogen Sonar, Carbon, Neon, Orchestrator, and Claude Sonnet/Opus 5.5 models. Standard Hydrogen supports XHigh. Sonar exposes Low/Medium/High with Low as its default.
 - **Integrated Dashboard**: Manage accounts, monitor health, and view real-time logs. Configurable rules merge or separate quota cards and account details, counting each account once per displayed group and identifying shared quota sources.
 - **Persistent Session Affinity**: Recognizes OpenCode, Codex, and OpenAI cache identifiers and keeps each session/model bound to its successful account and pool in SQLite. Google requests always use `daily-cloudcode-pa.googleapis.com`; retries switch accounts on that host.
 - **Automatic Project Discovery**: Auto-detects Google Cloud Project IDs via Cloud SDK impersonation.
@@ -158,12 +158,12 @@ determines its displayed availability.
 
 | Pool | Models sharing the pool |
 | --- | --- |
-| Gemini Models | Gemini 3.8 Flash, Gemini 4 Hydrogen, Hydrogen Sonar, Gemini 4 Carbon, Gemini 4 Neon, Orchestrator (Carbon), Orchestrator (Neon), Flash Worker, Gemini 3.1 Flash Image, and older API-compatible Gemini models. Argon tiers and Orchestrator (Argon) also share this pool when the account reports no dedicated Argon pool. |
-| Claude and GPT models | Claude Sonnet and Opus across available versions and tiers, plus GPT-OSS 120B |
-| Gemini 4 Argon | Argon tiers and Orchestrator (Argon), on accounts whose quota summary advertises a dedicated Argon pool |
+| Gemini Models | Gemini 4 Hydrogen, Hydrogen Sonar, Gemini 4 Carbon, Gemini 4 Neon, all three Orchestrators, Flash Worker, Gemini 3.1 Flash Image, and older API-compatible Gemini models when advertised. |
+| Claude and GPT models | Claude Sonnet and Opus 5.5 across their available tiers |
+| Gemini 4 Argon | Orchestrator (Argon), if an account reports a dedicated Argon pool |
 
-The accounts checked on 2026-11-24 reported shared Gemini windows for Carbon,
-Argon, and all three Orchestrator routes. The proxy also handles accounts that
+The accounts checked on 2026-12-01 reported shared Gemini windows for Carbon,
+Neon, and all three Orchestrator routes. The proxy also handles accounts that
 report a dedicated Argon pool. A weekly limit of zero blocks its pool even if
 another window shows 100% remaining.
 
@@ -177,19 +177,16 @@ standard tiers, even when all accounts advertise Sonar, and shows
 **Shared quota: Gemini Models**. Its balance is a view of that existing pool,
 not additional quota that can be summed with the Gemini card.
 
-The default **Gemini 4 Neon**, **Gemini 4 Carbon**, and **Gemini 4 Argon**
-display groups pair each model family with its Orchestrator when only some
-accounts in the pool support them. **Flash Worker** follows the same account
-coverage rule. Each card shows the 5-hour and weekly balances of the
-accounts that support its models, using their reported quota pools.
+The **Gemini 4 Neon** and **Gemini 4 Carbon** groups pair each model family
+with its Orchestrator when only some accounts in the pool support them.
+The **Gemini 4 Argon** group now contains Orchestrator (Argon), retaining the
+existing group key for account pool controls. **Flash Worker** follows the
+same account coverage rule. Each card shows the reported quota windows of
+accounts supporting its models.
 
-Claude versions are separated when their supporting accounts differ. Sonnet
-and Opus share a card within each version because they use the same quota
-pool and supporting accounts: **Claude 4.6** and **Claude 5.5**. Thinking tiers
-remain together, and each account is counted once. GPT-OSS 120B has its
-own display group. These cards all show **Shared quota: Claude and GPT models**;
-switching between them does not provide a separate quota balance on the same
-account. Each card counts only the accounts that advertise its models.
+Claude Sonnet and Opus 5.5 share the **Claude and GPT models** quota pool.
+Their thinking tiers remain together and each supporting account is counted
+once. The display rules still support separate Claude versions when needed.
 
 Edit **Configuration → Model Display Rules (JSON)** to change grouping without
 changing code. Saving applies the policy to open dashboards immediately.
@@ -317,12 +314,16 @@ restart after editing `config.json`.
   Carbon and Neon, including their Orchestrator routes, default to
   `Gemini Models`.
 - `fallbackQuotaPool` is checked when the account reports neither an explicit
-  model pool nor the configured primary pool. Argon and its Orchestrator
-  routes use this to find the shared `Gemini Models` windows when the
-  dedicated pool is absent.
+  model pool nor the configured primary pool. Orchestrator (Argon) uses this
+  to find the shared `Gemini Models` windows when the dedicated pool is absent.
 - `fallbackModelId` accepts an older request ID when the account advertises
   the configured replacement. It uses a normalized upstream ID and preserves
   exact matches. Model catalog entries still come from discovery.
+
+The `models.retiredModels` setting contains normalized upstream base IDs.
+It excludes those IDs and their suffix variants from discovery, catalogs,
+dashboard quota rows, routing, and request validation. The defaults reflect
+the November 30 retirements.
 
 ### Native Request Format
 
@@ -337,9 +338,7 @@ OAuth project discovery also uses native Hub headers and
 with `UNSUPPORTED_CLIENT` and no project ID.
 
 Thinking levels use native uppercase enum names; Hydrogen `xhigh` is encoded
-as numeric enum value `100`. Claude 5.5 uses thinking levels, while legacy
-Claude models retain their thinking budgets. GPT-OSS Medium uses the native
-8192-token thinking budget. Function tools are emitted as one declaration per
+as numeric enum value `100`. Claude 5.5 uses thinking levels. Function tools are emitted as one declaration per
 tool entry, while the proxy retains its JSON Schema compatibility handling.
 
 Chat and Responses failures preserve their cause in `error.code`:
@@ -384,7 +383,7 @@ eligible account after selection and rescue.
 curl http://127.0.0.1:3000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "antigravity-gemini-3.8-flash",
+    "model": "antigravity-gemini-4-hydrogen",
     "messages": [
       {"role": "user", "content": "Explain what a reverse proxy is."}
     ]
@@ -403,7 +402,7 @@ Chat Completions:
 curl http://127.0.0.1:3000/v1/responses \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "antigravity-gemini-3.8-flash",
+    "model": "antigravity-gemini-4-hydrogen",
     "input": "Explain what a reverse proxy is."
   }'
 ```
@@ -613,8 +612,7 @@ The proxy supports OpenAI-compatible `response_format` with the following curren
 | Model | `json_object` | `json_schema` |
 | --- | --- | --- |
 | Claude Opus/Sonnet | Supported via an unconstrained upstream object schema | Supported |
-| Gemini 3.8 Flash / Flash Lite | Not reliably enforced without an explicit schema | Supported for the upstream schema subset |
-| GPT-OSS | Not supported by the current upstream path | Not supported by the current upstream path |
+| Gemini 4 Hydrogen / Flash Lite | Not reliably enforced without an explicit schema | Supported for the upstream schema subset |
 
 For Claude, structured-output requests are mapped at the protocol level without modifying the user prompt. Claude thinking is disabled for these requests because the upstream API cannot combine thinking with schema-forced output.
 
@@ -645,14 +643,15 @@ Add the following provider to your `~/.config/opencode/opencode.json` under the 
             "baseURL": "http://localhost:3000/v1"
         },
         "models": {
-            "antigravity-gemini-3.8-flash": {
-                "name": "Gemini 3.8 Flash (Antigravity)",
-                "limit": { "context": 1048576, "output": 65536 },
+            "antigravity-gemini-4-hydrogen": {
+                "name": "Gemini 4 Hydrogen (Antigravity)",
+                "limit": { "context": 1048576, "output": 262144 },
                 "reasoning": true,
                 "variants": {
                     "low": { "reasoningEffort": "low" },
                     "medium": { "reasoningEffort": "medium" },
-                    "high": { "reasoningEffort": "high" }
+                    "high": { "reasoningEffort": "high" },
+                    "xhigh": { "reasoningEffort": "xhigh" }
                 }
             },
             "antigravity-gemini-3.5-flash-lite": {
@@ -665,9 +664,9 @@ Add the following provider to your `~/.config/opencode/opencode.json` under the 
                     "high": { "reasoningEffort": "high" }
                 }
             },
-            "antigravity-gemini-4-argon": {
-                "name": "Gemini 4 Argon (Antigravity)",
-                "limit": { "context": 1048576, "output": 65536 },
+            "antigravity-gemini-4-carbon": {
+                "name": "Gemini 4 Carbon (Antigravity)",
+                "limit": { "context": 1048576, "output": 262144 },
                 "reasoning": true,
                 "variants": {
                     "low": { "reasoningEffort": "low" },
@@ -694,18 +693,6 @@ Add the following provider to your `~/.config/opencode/opencode.json` under the 
                     "medium": { "reasoningEffort": "medium" },
                     "high": { "reasoningEffort": "high" }
                 }
-            },
-            "antigravity-claude-sonnet-4-6-thinking": {
-                "name": "Claude Sonnet 4.6 Thinking (Antigravity)",
-                "limit": { "context": 250000, "output": 64000 }
-            },
-            "antigravity-claude-opus-4-6-thinking": {
-                "name": "Claude Opus 4.6 Thinking (Antigravity)",
-                "limit": { "context": 250000, "output": 64000 }
-            },
-            "antigravity-gpt-oss-120b": {
-                "name": "GPT-OSS 120B (Antigravity)",
-                "limit": { "context": 131072, "output": 32768 }
             }
         }
     }
@@ -714,29 +701,28 @@ Add the following provider to your `~/.config/opencode/opencode.json` under the 
 
 ### Current Antigravity Catalog
 
-The Carbon, Argon, Neon, and Orchestrator routes were checked on
-**2026-11-24 (Asia/Singapore)** using Antigravity Hub **2.35.0** discovery
-requests across nine enabled accounts. The chat rows use base proxy IDs.
-`/v1/models` also lists account-specific tier IDs and the Orchestrator routes
-above. Generation remains subject to account access, quota, and upstream
-capacity.
+The official AGY CLI **1.5.20** model picker was queried on
+**2026-12-01 (Asia/Singapore)** across nine enabled accounts. These chat
+models were offered by the client. The proxy also discovers supported
+compatibility and auxiliary upstream routes.
 
-| Model | Proxy ID | Catalog status |
+| Model | Proxy ID | Account coverage / thinking |
 | --- | --- | --- |
-| Gemini 3.8 Flash | `antigravity-gemini-3.8-flash` | Recommended; default High |
-| Gemini 4 Carbon | `antigravity-gemini-4-carbon` | Account-specific; Low / Medium / High; default High |
-| Gemini 4 Argon | `antigravity-gemini-4-argon` | Account-specific; Low / Medium / High; default High |
-| Gemini 4 Neon | `antigravity-gemini-4-neon` | Account-specific; Low / Medium / High / XHigh; default High |
-| Gemini 3.5 Flash Lite | `antigravity-gemini-3.5-flash-lite` | Discovered; default Low |
-| Gemini 3.1 Flash Lite | `antigravity-gemini-3.1-flash-lite` | Discovered; default Low |
-| Gemini 3 Flash | `antigravity-gemini-3-flash` | Compatibility model; default Low |
-| Gemini 2.5 Pro | `antigravity-gemini-2.5-pro` | Discovered compatibility ID; no advertised thinking-level variants |
-| Claude Sonnet 5.5 | `antigravity-claude-sonnet-5-5` | Account-specific; Low / Medium / High; default High |
-| Claude Opus 5.5 | `antigravity-claude-opus-5-5` | Account-specific; Low / Medium / High; default High |
-| Claude Sonnet 4.6 (Thinking) | `antigravity-claude-sonnet-4-6-thinking` | Offered on accounts retaining 4.6; fixed thinking |
-| Claude Opus 4.6 (Thinking) | `antigravity-claude-opus-4-6-thinking` | Offered on accounts retaining 4.6; fixed thinking |
-| GPT-OSS 120B | `antigravity-gpt-oss-120b` | Discovered; fixed Medium |
-| Gemini 3.1 Flash Image (Nano Banana 2) | `gemini-3.1-flash-image` | Image generation and reference-image editing |
+| Gemini 4 Hydrogen | `antigravity-gemini-4-hydrogen` | 9/9; Low / Medium / High / XHigh; default High |
+| Gemini 4 Carbon | `antigravity-gemini-4-carbon` | 4/9; Low / Medium / High; default High |
+| Gemini 4 Neon | `antigravity-gemini-4-neon` | 4/9; Low / Medium / High / XHigh; default High |
+| Orchestrator (Carbon) | `antigravity-gemini-pro-orchestrator` | 4/9; High |
+| Orchestrator (Argon) | `antigravity-gemini-pro-orchestrator-argon` | 4/9; High |
+| Orchestrator (Neon) | `antigravity-gemini-pro-orchestrator-neon` | 4/9; XHigh |
+| Claude Sonnet 5.5 | `antigravity-claude-sonnet-5-5` | 4/9; Low / Medium / High; default High |
+| Claude Opus 5.5 | `antigravity-claude-opus-5-5` | 4/9; Low / Medium / High; default High |
+
+Gemini 3.8 Flash, standard Gemini 4 Argon, Claude Sonnet/Opus 4.6, and
+GPT-OSS 120B are retired by default because the latest official CLI omits
+them from all nine accounts. Requests for those IDs return a local model
+validation error. Hydrogen Sonar, Flash Worker, and Gemini 3.1 Flash Image
+remain discovery-based auxiliary routes, including when the CLI omits them
+from its chat picker.
 
 Image models use `/v1/images/generations` and the image-generation selector.
 Codex models are configured under `codex.models` and are also included in
@@ -745,8 +731,7 @@ Codex models are configured under `codex.models` and are also included in
 **Gemini 3.5 Flash is retired; Gemini 3.5 Flash Lite remains available.** The
 former model's Low / Medium / High backends return a retirement notice with HTTP
 200. Old 3.5 Flash IDs now return HTTP 400 with working replacement suggestions.
-The upstream notice suggests 3.7, but 3.7 is absent from the verified directory;
-use 3.8 Flash instead.
+Use Gemini 4 Hydrogen or an available Flash Lite compatibility model.
 
 The old `gemini-2.5-flash`, `gemini-2.5-flash-lite`, and
 `gemini-2.5-flash-thinking` IDs are labeled **Gemini 3.5 Flash Lite** upstream.
@@ -774,9 +759,8 @@ thinking level to the model ID:
 
 | Model | Levels | Default |
 | --- | --- | --- |
-| `antigravity-gemini-3.8-flash` | `low`, `medium`, `high` | `high` |
+| `antigravity-gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` | `high` |
 | `antigravity-gemini-4-carbon` | `low`, `medium`, `high` when discovered | `high` |
-| `antigravity-gemini-4-argon` | `low`, `medium`, `high` when discovered | `high` |
 | `antigravity-gemini-4-neon` | `low`, `medium`, `high`, `xhigh` when discovered | `high` |
 | `antigravity-gemini-3.5-flash-lite` | `low`, `medium`, `high` | `low` |
 | `antigravity-gemini-3.1-flash-lite` | `low`, `medium`, `high` | `low` |
@@ -784,16 +768,13 @@ thinking level to the model ID:
 | `antigravity-gemini-2.5-pro` | No advertised variants | Upstream default |
 | `antigravity-claude-sonnet-5-5` | `low`, `medium`, `high` when discovered | `high` |
 | `antigravity-claude-opus-5-5` | `low`, `medium`, `high` when discovered | `high` |
-| `antigravity-claude-sonnet-4-6-thinking` | Fixed thinking | Thinking |
-| `antigravity-claude-opus-4-6-thinking` | Fixed thinking | Thinking |
-| `antigravity-gpt-oss-120b` | Fixed | `medium` |
 
-For example, use `antigravity-gemini-3.8-flash-high` or
-`antigravity-gemini-3.8-flash-low`. The base model ID selects the default shown
+For example, use `antigravity-gemini-4-hydrogen-high` or
+`antigravity-gemini-4-hydrogen-low`. The base model ID selects the default shown
 above.
 
 For discovered tiered models, use the base ID with `reasoning_effort` or an exact
-tier ID such as `antigravity-gemini-4-argon-high`,
+tier ID such as `antigravity-gemini-4-carbon-high`,
 `antigravity-claude-sonnet-5-5-medium`, or `antigravity-claude-opus-5-5-low`.
 Only the tiers advertised by an eligible account can be routed.
 
