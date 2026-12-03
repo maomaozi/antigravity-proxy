@@ -14,7 +14,7 @@ This project is strongly inspired by [opencode-antigravity-auth](https://github.
 - **Multi-Agent Support**: Specifically designed to work with **Claude Code**, **OpenCode**, and other agentic frameworks.
 - **Account Rotation & Health Scoring**: Automatically rotates multiple Google accounts, penalizing those with errors and favoring healthy ones.
 - **Quota Management**: Real-time monitoring and automatic cooldowns (backoff) on `429 Too Many Requests` errors.
-- **Quota Window Activation**: Treats untouched Google/Codex windows as ready instead of counting down, and checks every 10 minutes for unused Google quota pools and Codex 5-hour windows. Google activation selects an advertised chat model per independent pool, including Claude/Opus and dedicated model quotas when reported. Shared pools receive one request, exhausted pools are skipped, and quotas are refreshed after activation. The first check runs 10 minutes after server startup.
+- **Quota Window Activation**: Untouched Google/Codex windows show as ready. Automatic activation is disabled by default. Set `QUOTA_WINDOW_ACTIVATION_ENABLED=true` and restart the proxy to check unused Google quota pools and Codex 5-hour windows every 10 minutes, starting 10 minutes after startup. Google activation selects an advertised chat model per independent pool, including Claude/Opus and dedicated model quotas when reported. Shared pools receive one request, exhausted pools are skipped, and quotas are refreshed after activation.
 - **Antigravity Routing**: Uses the verified Hub 2.31.2 request format and discovers account-specific Gemini 4 Hydrogen, Hydrogen Sonar, Carbon, Neon, Orchestrator, and Claude Sonnet/Opus 5.5 models. Standard Hydrogen supports XHigh. Sonar exposes Low/Medium/High with Low as its default.
 - **Integrated Dashboard**: Manage accounts, monitor health, and view real-time logs. Configurable rules merge or separate quota cards and account details, counting each account once per displayed group and identifying shared quota sources.
 - **Persistent Session Affinity**: Recognizes OpenCode, Codex, and OpenAI cache identifiers and keeps each session/model bound to its successful account and pool in SQLite. Google requests always use `daily-cloudcode-pa.googleapis.com`; retries switch accounts on that host.
@@ -363,15 +363,18 @@ Upstream `TOS_VIOLATION` errors suspend only the affected account's model pool,
 using the upstream quota summary's groups (for example, Gemini Models, Claude
 and GPT models, or a dedicated Argon pool). The reason and appeal link are saved
 per pool, and requests can retry another account within their attempt budget.
-Other pools remain eligible. Suspensions persist across restarts and health
-resets. After 10 minutes, requests can retry the pool; the periodic activation
-check also probes expired chat-pool suspensions, including already active windows.
-Image pools retry on the next image request. A successful generation clears the
-pool suspension; discovery or quota responses alone do not. A repeated suspension
-renews its 10-minute retry delay. Quota API errors have no target model and never
-disable an account or infer a suspended pool. Legacy account-wide TOS detections
-are cleared on upgrade so pools can be checked independently. Manual disables
-remain in effect until explicitly enabled.
+Other pools remain eligible. TOS suspensions persist across restarts and health
+resets. The proxy checks them on startup and every hour, and clears a suspension
+when the affected account and model pool complete an upstream generation probe.
+An on-demand check is available at `POST /api/accounts/{email}/tos/recover` with
+JSON `{ "model": "<model-id>" }`. Recovery checks skip manually disabled accounts.
+Manually disabled pools stay out of routing until explicitly enabled.
+
+Temporary pool suspensions can be retried after 10 minutes. When enabled, the periodic
+activation check probes expired chat-pool suspensions, including already active
+windows. Image pools retry on the next image request. A successful generation
+clears a temporary suspension, and a repeated suspension renews the retry delay.
+Quota API errors have no target model and leave account and pool access unchanged.
 
 Cached model rejections retain the same 404 response on later requests rather
 than becoming quota errors. `error.message` identifies the model and next action;

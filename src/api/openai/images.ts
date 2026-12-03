@@ -59,7 +59,7 @@ const defaultRuntime: ImageGenerationRuntime = {
   randomIndex: randomInt,
   fetch: (...args) => fetch(...args),
   async onSuspended(account, model, suspension) {
-    await suspendAccountPool(account.email, model, suspension);
+    await suspendAccountPool(account.email, model, { ...suspension, requestType: "image_gen" });
   },
   async onSuccess(account, model) {
     await clearAccountPoolSuspension(account.email, model);

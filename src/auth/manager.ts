@@ -10,7 +10,7 @@ import {
   isAccountPoolSuspended,
   isAccountTosSuspended,
 } from "../models";
-import { type AntigravityAccount, type PoolSuspension } from "./types";
+import { type AntigravityAccount, type PoolSuspension, type ServiceSuspension } from "./types";
 import { loadConfig, saveConfig } from "./storage";
 import { refreshAccessToken, getProjectId } from "./oauth";
 import { generateFingerprint, getAntigravityNativeHeaders } from "../utils/headers";
@@ -23,7 +23,7 @@ import {
 } from "../session/store";
 import { EventEmitter } from "events";
 import { rendezvousScore } from "../utils/hash";
-import { ANTIGRAVITY_STREAM_URL } from "../api/endpoints";
+import { ANTIGRAVITY_IMAGE_URL, ANTIGRAVITY_STREAM_URL } from "../api/endpoints";
 import { transformCompletionToGoogleBody } from "../utils/transform";
 import { parseGoogleError } from "../utils/errors";
 import { randomUUID } from "node:crypto";
@@ -81,11 +81,15 @@ export async function setAccountPoolDisabled(
 }
 
 export const POOL_SUSPENSION_RETRY_MS = 10 * 60_000;
+const TOS_SUSPENSION_CHECK_INTERVAL_MS = 60 * 60_000;
+
+type TosRecoveryTarget = { pool?: string; suspension: ServiceSuspension | PoolSuspension };
+const tosRecoveryInFlight = new WeakMap<TosRecoveryTarget["suspension"], Promise<boolean>>();
 
 export async function suspendAccountPool(
   email: string,
   model: string,
-  suspension: Pick<PoolSuspension, 'reason' | 'message' | 'appealUrl'>,
+  suspension: Pick<PoolSuspension, 'reason' | 'message' | 'appealUrl' | 'requestType'>,
   routingModel = model,
 ): Promise<void> {
   const account = accounts.find(candidate => candidate.email === email);
@@ -116,7 +120,7 @@ export async function clearAccountPoolSuspension(email: string, model: string): 
   await saveAccounts(accounts, true);
 }
 
-function getTosRecoveryTarget(account: AntigravityAccount, model?: string) {
+function getTosRecoveryTarget(account: AntigravityAccount, model?: string): TosRecoveryTarget | undefined {
   if (account.suspension?.reason === "tos_violation") return { pool: undefined, suspension: account.suspension };
   const pools = account.poolSuspensions || {};
   const recordedPool = Object.keys(pools).find(key => pools[key]?.reason === "tos_violation" && (!model || pools[key]?.model === model));
@@ -130,9 +134,14 @@ export async function beginAccountTosRecovery(email: string, model?: string): Pr
   const account = accounts.find(candidate => candidate.email === email);
   const target = account && getTosRecoveryTarget(account, model);
   if (!target || account?.disabled) return false;
+  await markTosRecoveryPending(target);
+  return true;
+}
+
+async function markTosRecoveryPending(target: TosRecoveryTarget): Promise<void> {
+  if (target.suspension.status === "pending_verification") return;
   target.suspension.status = "pending_verification";
   await saveAccounts(accounts, true);
-  return true;
 }
 
 export async function completeAccountTosRecovery(
@@ -142,7 +151,21 @@ export async function completeAccountTosRecovery(
 ): Promise<boolean> {
   const account = accounts.find(candidate => candidate.email === email);
   const target = account && getTosRecoveryTarget(account, failureDetails?.model);
-  if (!account || target?.suspension.status !== "pending_verification") return false;
+  if (!account || !target) return false;
+  return finishTosRecovery(account, target, verified, failureDetails);
+}
+
+function isCurrentTosTarget(account: AntigravityAccount, { pool, suspension }: TosRecoveryTarget): boolean {
+  return accounts.includes(account) && (pool === undefined ? account.suspension : account.poolSuspensions?.[pool]) === suspension;
+}
+
+async function finishTosRecovery(
+  account: AntigravityAccount,
+  target: TosRecoveryTarget,
+  verified: boolean,
+  failureDetails?: Pick<PoolSuspension, "message" | "appealUrl">,
+): Promise<boolean> {
+  if (!isCurrentTosTarget(account, target) || target.suspension.status !== "pending_verification") return false;
   const { pool, suspension } = target;
   if (!verified) {
     suspension.status = "suspended";
@@ -154,7 +177,7 @@ export async function completeAccountTosRecovery(
 
   if (pool) delete account.poolSuspensions?.[pool];
   else delete account.suspension;
-  clearTerminatedTosGuardsForAccount(email, model => pool
+  clearTerminatedTosGuardsForAccount(account.email, model => pool
     ? getAccountModelPool(account, model) === pool
     : !isAccountPoolSuspended(account, model));
   await saveAccounts(accounts, true);
@@ -170,53 +193,117 @@ export async function verifyAndRecoverTosAccount(
   if (!account || account.disabled) return false;
   const target = getTosRecoveryTarget(account, options.model);
   if (!target) return false;
-  const probeModel = options.model || target.suspension.model || account.availableModels?.[0]?.id || "gemini-4-hydrogen-low";
-  if (target.suspension.status !== "pending_verification" && !await beginAccountTosRecovery(email, probeModel)) return false;
-  const fetchImpl = options.fetchImpl ?? fetch;
+  return verifyTosRecoveryTarget(account, target, options.fetchImpl ?? fetch, options.model);
+}
 
+function verifyTosRecoveryTarget(account: AntigravityAccount, target: TosRecoveryTarget, fetchImpl: typeof fetch, model?: string): Promise<boolean> {
+  const existing = tosRecoveryInFlight.get(target.suspension);
+  if (existing) return existing;
+  const probeModel = model || target.suspension.model || account.availableModels?.[0]?.id || "gemini-4-hydrogen-low";
+  const probe = Promise.resolve().then(() => probeTosRecovery(account, target, probeModel, fetchImpl))
+    .finally(() => tosRecoveryInFlight.delete(target.suspension));
+  tosRecoveryInFlight.set(target.suspension, probe);
+  return probe;
+}
+
+async function probeTosRecovery(account: AntigravityAccount, target: TosRecoveryTarget, model: string, fetchImpl: typeof fetch): Promise<boolean> {
+  if (account.disabled || !isCurrentTosTarget(account, target)) return false;
+  await markTosRecoveryPending(target);
+  let verified = false;
+  let failureDetails: Pick<PoolSuspension, 'message' | 'appealUrl'> | undefined;
   try {
     const ready = await ensureAccountReady(account, false, true);
-    if (!ready?.accessToken || !ready.projectId) {
-      await completeAccountTosRecovery(email, false, { model: probeModel });
-      return false;
-    }
-    const body = transformCompletionToGoogleBody(
-      {
-        model: probeModel,
-        messages: [{ role: "user", content: "." }],
-        stream: false,
-        maxOutputTokens: 64,
-      },
-      ready.projectId,
-      "",
-      randomUUID(),
-      false,
-      findAccountModel(ready, probeModel),
-    );
-    const response = await fetchImpl(ANTIGRAVITY_STREAM_URL, {
-      method: "POST",
-      headers: getAntigravityNativeHeaders(ready.accessToken),
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const text = await response.text().catch(() => "");
-    if (!response.ok || /"error"\s*:|"response\.failed"/.test(text)) {
-      const parsed = parseGoogleError(text);
-      await completeAccountTosRecovery(email, false, {
-        message: parsed.message,
-        appealUrl: parsed.appealUrl,
-        model: probeModel,
+    if (ready?.accessToken && ready.projectId && !ready.disabled && isCurrentTosTarget(account, target)) {
+      const image = ("requestType" in target.suspension && target.suspension.requestType === "image_gen") || /image/i.test(model);
+      const requestId = randomUUID();
+      const body = image ? {
+        project: ready.projectId,
+        model,
+        userAgent: "antigravity",
+        requestType: "image_gen",
+        requestId,
+        request: {
+          contents: [{ role: "user", parts: [{ text: "A white square" }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: "1:1", imageSize: "1K" } },
+        },
+      } : transformCompletionToGoogleBody(
+        { model, messages: [{ role: "user", content: "." }], stream: false, maxOutputTokens: 64 },
+        ready.projectId, "", requestId, false, findAccountModel(ready, model),
+      );
+      const response = await fetchImpl(image ? ANTIGRAVITY_IMAGE_URL : ANTIGRAVITY_STREAM_URL, {
+        method: "POST",
+        headers: getAntigravityNativeHeaders(ready.accessToken),
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
       });
-      return false;
+      const bodyText = await response.text();
+      const frames = bodyText.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim());
+      const payloads = frames.length ? frames : [bodyText];
+      const denial = payloads.map(parseGoogleError).find(error => error.isTosViolation);
+      failureDetails = denial;
+      verified = response.ok && !denial && !payloads.some(payload => /"error"\s*:|"response\.failed"/.test(payload))
+        && payloads.some(payload => hasTosProbeOutput(payload, image));
     }
-    return await completeAccountTosRecovery(email, true, { model: probeModel });
-  } catch (error: any) {
-    await completeAccountTosRecovery(email, false, {
-      message: error?.message,
-      model: probeModel,
-    });
+  } catch {
+    // A failed request cannot verify recovery. Keep the original ban details.
+  }
+  return finishTosRecovery(account, target, verified, failureDetails);
+}
+
+function hasTosProbeOutput(payload: string, image: boolean): boolean {
+  try {
+    const frame = JSON.parse(payload);
+    const candidates = (frame.response || frame).candidates;
+    return candidates?.some((candidate: any) => candidate.content?.parts?.some((part: any) => {
+      if (!image) return typeof part.text === "string" && part.text.trim().length > 0;
+      const inline = part.inlineData || part.inline_data;
+      return typeof inline?.data === "string" && inline.data.length > 0;
+    })) ?? false;
+  } catch {
     return false;
   }
+}
+
+export async function recheckTosSuspensions(fetchImpl: typeof fetch = fetch): Promise<{ checked: number; recovered: number }> {
+  const summary = { checked: 0, recovered: 0 };
+  for (const account of accounts) {
+    if (account.disabled) continue;
+    const targets: TosRecoveryTarget[] = Object.entries(account.poolSuspensions || {})
+      .filter(([, suspension]) => suspension.reason === "tos_violation")
+      .map(([pool, suspension]) => ({ pool, suspension }));
+    if (account.suspension?.reason === "tos_violation") targets.unshift({ suspension: account.suspension });
+    for (const target of targets) {
+      if (account.disabled || !isCurrentTosTarget(account, target)) continue;
+      if (target.pool !== undefined && isAccountTosSuspended(account)) break;
+      summary.checked++;
+      try {
+        if (await verifyTosRecoveryTarget(account, target, fetchImpl)) summary.recovered++;
+      } catch {
+        console.warn(`[TosRecovery] Could not save the recovery check for ${account.email}.`);
+      }
+    }
+  }
+  return summary;
+}
+
+export function startTosSuspensionCheckScheduler(): ReturnType<typeof setInterval> {
+  let running = false;
+  const check = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { checked, recovered } = await recheckTosSuspensions();
+      if (checked) console.log(`[TosRecovery] Recovered ${recovered} of ${checked} checked suspensions.`);
+    } catch {
+      console.warn("[TosRecovery] Suspension check failed.");
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setInterval(check, TOS_SUSPENSION_CHECK_INTERVAL_MS);
+  timer.unref();
+  void check();
+  return timer;
 }
 
 export async function saveAccounts(newAccounts: AntigravityAccount[], publishImmediately = false) {

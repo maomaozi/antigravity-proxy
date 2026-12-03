@@ -6,7 +6,7 @@ await loadProxyConfig();
 const pkg = await Bun.file("package.json").json();
 const APP_VERSION = pkg.version || "0.0.0";
 
-import { initManager, addAccount, getAccounts, removeAccount, saveAccounts, eventBus, markCooldown, getCooldowns, resetAccount, updateAccountProject, resetAllCooldowns, setAccountDisabled, setAccountPoolDisabled, verifyAndRecoverTosAccount } from "./auth/manager";
+import { initManager, addAccount, getAccounts, removeAccount, saveAccounts, eventBus, markCooldown, getCooldowns, resetAccount, updateAccountProject, resetAllCooldowns, setAccountDisabled, setAccountPoolDisabled, verifyAndRecoverTosAccount, startTosSuspensionCheckScheduler } from "./auth/manager";
 import { type AntigravityAccount } from "./auth/types";
 import { generateAuthUrl, exchangeCode, getUserEmail, getProjectId } from "./auth/oauth";
 import { validateCompletionRequestForGoogle } from "./utils/transform";
@@ -108,7 +108,10 @@ function createCodexProxyService() {
 setInterval(refreshAllQuotas, proxyConfig.quota.refreshIntervalMs);
 // Initial quota refresh on startup
 refreshAllQuotas();
-startQuotaWindowActivationScheduler(createWindowActivationRuntime(codexAccountManager));
+if (process.env.QUOTA_WINDOW_ACTIVATION_ENABLED === "true") {
+  startQuotaWindowActivationScheduler(createWindowActivationRuntime(codexAccountManager));
+}
+startTosSuspensionCheckScheduler();
 
 const PORT = Number(process.env.PORT || 3000);
 

@@ -28,6 +28,7 @@ export interface PoolSuspension {
   detectedAt: number;
   retryAt: number;
   model: string;
+  requestType?: "image_gen";
   permanent?: boolean;
 }
 

@@ -269,7 +269,7 @@ export async function runQuotaWindowActivationCheck(
     if (account.disabled || account.challenge || isAccountTosSuspended(account)) continue;
     const recoveryModels = new Set<string>();
     for (const suspension of Object.values(account.poolSuspensions || {})) {
-      // TOS violations are persistently isolated and never auto-recover after 10 minutes.
+      // TOS suspensions have their own hourly recovery check.
       if (suspension.reason === "tos_violation" || suspension.permanent || suspension.retryAt > Date.now()
         || /image/i.test(suspension.model)) continue;
       recoveryModels.add(suspension.model);

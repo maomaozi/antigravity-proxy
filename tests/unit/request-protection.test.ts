@@ -16,6 +16,7 @@ import {
   completeAccountTosRecovery,
   getAccounts,
   getBestAccount,
+  recheckTosSuspensions,
   suspendAccountPool,
   verifyAndRecoverTosAccount,
 } from "../../src/auth/manager";
@@ -604,6 +605,73 @@ describe("codex -> antigravity request protection", () => {
     expect(isAccountPoolSuspended(a, model)).toBe(false);
     expect(isAccountPoolSuspended(a, "claude-sonnet-4-6")).toBe(true);
     expect(getSessionRoutingGuard(identityA.key, model)).toBeNull();
+  });
+
+  test("TOS recheck probes each suspended pool and preserves manual disables and unverified suspensions", async () => {
+    const [a, b, c] = getAccounts();
+    const claude = "claude-sonnet-4-6";
+    const image = "nano-banana-test";
+    a.disabledPools = ["Gemini Models"];
+    await suspendAccountPool(a.email, model, { reason: "tos_violation" });
+    await suspendAccountPool(a.email, claude, { reason: "tos_violation", message: "Original suspension" });
+    await suspendAccountPool(a.email, image, { reason: "tos_violation", requestType: "image_gen" });
+    await suspendAccountPool(b.email, model, { reason: "temporary_restriction" });
+    b.suspension = { service: "antigravity", reason: "tos_violation", status: "suspended", detectedAt: 1 };
+    await suspendAccountPool(c.email, model, { reason: "tos_violation" });
+    c.disabled = true;
+
+    const calls: Array<{ token: string | null; model: string; image: boolean }> = [];
+    const fetchImpl = (async (url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const token = new Headers(init?.headers).get("authorization");
+      const isImage = String(url).endsWith(":generateContent");
+      calls.push({ token, model: body.model, image: isImage });
+      if (token === "Bearer access-b") {
+        return Response.json({ error: { code: 403, details: [{ reason: "TOS_VIOLATION" }] } }, { status: 403 });
+      }
+      if (body.model === claude) return new Response("data: {}\n\n");
+      if (isImage) return Response.json({ response: { candidates: [{ content: { parts: [{ inlineData: { data: "image" } }] } }] } });
+      return new Response('data: {"response":{"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}}\n\n');
+    }) as typeof fetch;
+
+    expect(await recheckTosSuspensions(fetchImpl)).toEqual({ checked: 4, recovered: 2 });
+    expect(calls).toEqual([
+      { token: "Bearer access-a", model: "gemini-3.8-flash-tiered", image: false },
+      { token: "Bearer access-a", model: claude, image: false },
+      { token: "Bearer access-a", model: image, image: true },
+      { token: "Bearer access-b", model: "gemini-3.8-flash-tiered", image: false },
+    ]);
+    expect(a.disabledPools).toEqual(["Gemini Models"]);
+    expect(Object.values(a.poolSuspensions!)).toMatchObject([
+      { model: claude, status: "suspended", message: "Original suspension" },
+    ]);
+    expect(b.suspension?.status).toBe("suspended");
+    expect(b.poolSuspensions?.["Gemini Models"]?.reason).toBe("temporary_restriction");
+    expect(c.poolSuspensions?.["Gemini Models"]?.status).toBe("suspended");
+  });
+
+  test("manual TOS verification shares an in-flight check and a stale success cannot lift a later suspension", async () => {
+    const [account] = getAccounts();
+    await suspendAccountPool(account.email, model, { reason: "tos_violation" });
+    const started = Promise.withResolvers<void>();
+    const upstream = Promise.withResolvers<Response>();
+    let requests = 0;
+    const fetchImpl = (async () => {
+      requests++;
+      started.resolve();
+      return upstream.promise;
+    }) as unknown as typeof fetch;
+
+    const scheduled = recheckTosSuspensions(fetchImpl);
+    await started.promise;
+    const manual = verifyAndRecoverTosAccount(account.email, { model, fetchImpl });
+    await suspendAccountPool(account.email, model, { reason: "tos_violation", message: "New suspension" });
+    upstream.resolve(Response.json({ candidates: [{ content: { parts: [{ text: "OK" }] } }] }));
+
+    expect(await manual).toBe(false);
+    expect(await scheduled).toEqual({ checked: 1, recovered: 0 });
+    expect(requests).toBe(1);
+    expect(account.poolSuspensions?.["Gemini Models"]).toMatchObject({ status: "suspended", message: "New suspension" });
   });
 
   test("stream output starts cleanly and client abort does not retry", async () => {
